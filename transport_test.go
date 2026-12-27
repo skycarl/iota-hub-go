@@ -683,3 +683,30 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 		t.Error("the caller's HTTP client was changed")
 	}
 }
+
+func TestUnusableIDsAreNotSent(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	client, err := New("key", WithBaseURL(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, id := range []string{"", ".", ".."} {
+		_, attachmentErr := client.DeleteAttachment(ctx, "obs-1", id)
+		_, slotErr := client.DeleteFile(ctx, "obs-1", id)
+		for _, err := range []error{client.DeleteDraft(ctx, id), attachmentErr, slotErr} {
+			var e *Error
+			if !errors.As(err, &e) || e.Code != CodeUsageError {
+				t.Errorf("id %q: got %v, want %s", id, err, CodeUsageError)
+			}
+		}
+	}
+	if requests != 0 {
+		t.Errorf("%d requests were sent", requests)
+	}
+}

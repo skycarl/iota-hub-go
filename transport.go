@@ -167,6 +167,15 @@ func cleanBaseURL(baseURL string) (string, error) {
 // call sends one API request, retrying 429, 5xx and network failures, and
 // decodes the answer into out unless out is nil.
 func (c *Client) call(ctx context.Context, method, path, idempotencyKey string, in, out any) error {
+	// Escaping leaves these as they are, and a proxy that tidies the path would
+	// send the request to another resource.
+	for _, segment := range strings.Split(path[1:], "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return newError(CodeUsageError, "An id or slot in the request is empty or invalid.",
+				"Pass the id as the API returned it.", nil)
+		}
+	}
+
 	var body []byte
 	if in != nil {
 		var err error
