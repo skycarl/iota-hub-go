@@ -84,9 +84,9 @@ func TestSmoke(t *testing.T) {
 	}
 
 	found := false
-	for draft, err := range client.IterObservations(ctx, iotahub.ObservationFilter{SubmissionStatus: "draft"}) {
+	for draft, err := range client.Observations(ctx, iotahub.ObservationFilter{SubmissionStatus: "draft"}) {
 		if err != nil {
-			t.Errorf("IterObservations: %v", err)
+			t.Errorf("Observations: %v", err)
 			break
 		}
 		found = found || draft.ObservationID == id

@@ -137,7 +137,7 @@ func TestWorkflowsWithoutKey(t *testing.T) {
 	ctx := t.Context()
 	report := File{Slot: SlotReport, Path: writeFile(t, "a.xlsx", "report")}
 	var iterErr error
-	for _, iterErr = range c.IterEvents(ctx, EventFilter{}) {
+	for _, iterErr = range c.Events(ctx, EventFilter{}) {
 	}
 	for name, err := range map[string]error{
 		"SubmitFiles":   result(c.SubmitFiles(ctx, []File{report}, SubmitOptions{})),
@@ -145,7 +145,7 @@ func TestWorkflowsWithoutKey(t *testing.T) {
 		"DownloadFiles": result(c.DownloadFiles(ctx, SourceEvent, "e", t.TempDir(), DownloadOptions{})),
 		"WaitForChecks": result(c.WaitForChecks(ctx, "o", 0, nil)),
 		"DeleteDraft":   c.DeleteDraft(ctx, "o"),
-		"IterEvents":    iterErr,
+		"Events":        iterErr,
 	} {
 		t.Run(name, func(t *testing.T) { wantError(t, err, CodeMissingAPIKey) })
 	}
@@ -224,7 +224,7 @@ func TestIterate(t *testing.T) {
 	c, _ := newTestClient(t, hub.URL)
 	// Each returns the ids up to the one to stop at.
 	observations := func(cursor, stop string) (ids []string, err error) {
-		seq := c.IterObservations(t.Context(), ObservationFilter{AsteroidID: "7", Cursor: cursor})
+		seq := c.Observations(t.Context(), ObservationFilter{AsteroidID: "7", Cursor: cursor})
 		for range 2 { // the sequence can be used again, from the start
 			ids = nil
 			for o, err := range seq {
@@ -239,7 +239,7 @@ func TestIterate(t *testing.T) {
 		return ids, nil
 	}
 	events := func(cursor, stop string) (ids []string, err error) {
-		seq := c.IterEvents(t.Context(), EventFilter{AsteroidID: "7", Cursor: cursor})
+		seq := c.Events(t.Context(), EventFilter{AsteroidID: "7", Cursor: cursor})
 		for range 2 {
 			ids = nil
 			for e, err := range seq {

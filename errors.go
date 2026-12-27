@@ -2,8 +2,14 @@ package iotahub
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"math"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +57,10 @@ const (
 	CodeInvalidConfig      = "invalid_config"
 	CodeInvalidResponse    = "invalid_response"
 	CodeUsageError         = "usage_error"
+	// CodeHTTPError is an unsuccessful answer that is not in the API's format,
+	// such as one from a proxy. A 429 or 5xx like that gets the API's own
+	// rate_limited or internal_error.
+	CodeHTTPError = "http_error"
 )
 
 // Error is a problem reported by the API, or a failure to reach it.
@@ -143,7 +153,7 @@ func responseError(method, path string, status int, header http.Header, body []b
 		}
 		e = newError(problem.Code, problem.Message, problem.Hint, problem.Details)
 	} else {
-		code := "http_error"
+		code := CodeHTTPError
 		if status == http.StatusTooManyRequests {
 			code = "rate_limited"
 		} else if status >= 500 {
@@ -171,4 +181,49 @@ func parseRetryAfter(value string) (wait time.Duration, ok bool) {
 		return 0, false
 	}
 	return max(0, time.Until(when)), true
+}
+
+const updateHint = "Update this program if a newer version exists."
+
+func canceled(err error) *Error {
+	e := newError(CodeTransportError, "The request was stopped: "+err.Error(), "", nil)
+	e.Err = err
+	return e
+}
+
+func unreadable(file File, err error) *Error {
+	e := unreadableFile(file.Slot, file.Path, err)
+	e.Details["filename"] = file.name()
+	return e
+}
+
+func unreadableFile(slot, path string, err error) *Error {
+	e := newError(CodeMissingFiles,
+		fmt.Sprintf("Cannot read the %s file %s: %v.", slot, filepath.Base(path), withoutPath(err)),
+		"Check that the file still exists and can be opened.",
+		map[string]any{"missing": []string{slot}, "slot": slot, "path": path})
+	e.Err = err
+	return e
+}
+
+// withoutURL drops the address net/http puts in its errors.
+func withoutURL(err error) error {
+	var urlError *url.Error
+	if errors.As(err, &urlError) {
+		return urlError.Err
+	}
+	return err
+}
+
+// withoutPath drops the path the os package puts in its errors.
+func withoutPath(err error) error {
+	var pathError *fs.PathError
+	if errors.As(err, &pathError) {
+		return pathError.Err
+	}
+	var linkError *os.LinkError
+	if errors.As(err, &linkError) {
+		return linkError.Err
+	}
+	return err
 }

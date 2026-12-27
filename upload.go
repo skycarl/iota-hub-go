@@ -2,29 +2,17 @@ package iotahub
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 )
 
 const (
 	maxAttachments     = 25
 	maxAttachmentBytes = 50 * 1024 * 1024
-
-	pollFirst  = 2 * time.Second
-	pollGrowth = 1.5
-	pollCap    = 10 * time.Second
-	// pollTimeout is how long WaitForChecks waits by default.
-	pollTimeout = 10 * time.Minute
 )
 
 var blockedAttachmentExtensions = []string{
@@ -58,6 +46,28 @@ func (p Progress) say(format string, args ...any) {
 	if p != nil {
 		p(fmt.Sprintf(format, args...))
 	}
+}
+
+// ReplaceFile puts a new file in its slot of an existing observation. Doing
+// so to a submitted observation amends it.
+func (c *Client) ReplaceFile(ctx context.Context, observationID string, file File) (*Observation, error) {
+	if file.Slot == SlotAttachment {
+		return nil, newError(CodeUsageError, "An attachment is added, not replaced.", "Use AddAttachment.", nil)
+	}
+	if err := checkFiles([]File{file}); err != nil {
+		return nil, err
+	}
+	return c.putFile(ctx, observationID, file)
+}
+
+// AddAttachment adds the file at path to an existing observation. Name is the
+// filename the Hub stores; empty means the name in path.
+func (c *Client) AddAttachment(ctx context.Context, observationID, path, name string) (*Observation, error) {
+	file := File{Slot: SlotAttachment, Path: path, Name: name}
+	if err := checkFiles([]File{file}); err != nil {
+		return nil, err
+	}
+	return c.putFile(ctx, observationID, file)
 }
 
 func (c *Client) fillDraft(ctx context.Context, created *DraftCreated, files []File, progress Progress) (*Observation, error) {
@@ -111,28 +121,6 @@ func (c *Client) uploadDeclared(ctx context.Context, observationID string, targe
 	return nil
 }
 
-// ReplaceFile puts a new file in its slot of an existing observation. Doing
-// so to a submitted observation amends it.
-func (c *Client) ReplaceFile(ctx context.Context, observationID string, file File) (*Observation, error) {
-	if file.Slot == SlotAttachment {
-		return nil, newError(CodeUsageError, "An attachment is added, not replaced.", "Use AddAttachment.", nil)
-	}
-	if err := checkFiles([]File{file}); err != nil {
-		return nil, err
-	}
-	return c.putFile(ctx, observationID, file)
-}
-
-// AddAttachment adds the file at path to an existing observation. Name is the
-// filename the Hub stores; empty means the name in path.
-func (c *Client) AddAttachment(ctx context.Context, observationID, path, name string) (*Observation, error) {
-	file := File{Slot: SlotAttachment, Path: path, Name: name}
-	if err := checkFiles([]File{file}); err != nil {
-		return nil, err
-	}
-	return c.putFile(ctx, observationID, file)
-}
-
 // putFile uploads one file through its own init, upload and finalize calls.
 func (c *Client) putFile(ctx context.Context, observationID string, file File) (*Observation, error) {
 	_, digest, err := measure(ctx, file)
@@ -164,58 +152,6 @@ func (c *Client) putFile(ctx context.Context, observationID string, file File) (
 	return c.FinalizeFileUpload(ctx, observationID, file.Slot, FinalizeUploadRequest{
 		FileKey: target.FileKey, Filename: file.name(),
 	}, NewIdempotencyKey())
-}
-
-// WaitForChecks polls an observation until its checks are over and returns it.
-// It also returns when there is nothing to wait for, such as a draft that
-// lacks a required file. The timeout counts the time between polls; 0 means
-// ten minutes.
-func (c *Client) WaitForChecks(ctx context.Context, observationID string, timeout time.Duration, progress Progress) (*Observation, error) {
-	if timeout <= 0 {
-		timeout = pollTimeout
-	}
-	var waited time.Duration
-	interval := pollFirst
-	for {
-		observation, err := c.GetObservation(ctx, observationID)
-		if err != nil {
-			return nil, err
-		}
-		if checksDone(observation) {
-			return observation, nil
-		}
-		if waited >= timeout {
-			var status any
-			if observation.Checks != nil {
-				status = observation.Checks.Status
-			}
-			return nil, newError(CodeTimeout,
-				fmt.Sprintf("The checks were still running after %v.", timeout),
-				"They continue on the Hub. Open the draft in the web app to see the result.",
-				map[string]any{
-					"observation_id": observationID,
-					"timeout":        timeout.Seconds(),
-					"checks_status":  status,
-				})
-		}
-		delay := min(interval, timeout-waited)
-		progress.say("Waiting for checks...")
-		if err := c.sleep(ctx, delay); err != nil {
-			return nil, canceled(err)
-		}
-		waited += delay
-		interval = min(time.Duration(float64(interval)*pollGrowth), pollCap)
-	}
-}
-
-func checksDone(o *Observation) bool {
-	if o.SubmissionStatus == "submitted" {
-		return true
-	}
-	if o.Checks == nil {
-		return !slices.Contains(o.NextActions, "poll")
-	}
-	return o.Checks.Status != "running" && o.Checks.Status != "pending"
 }
 
 // checkFiles finds what is wrong with files before anything is sent.
@@ -293,84 +229,4 @@ func checkFiles(files []File) error {
 			map[string]any{"files": names, "count": len(names), "max_allowed": maxAttachments})
 	}
 	return nil
-}
-
-func unreadable(file File, err error) *Error {
-	e := unreadableFile(file.Slot, file.Path, err)
-	e.Details["filename"] = file.name()
-	return e
-}
-
-// measure returns the size of a file and the base64 of its SHA-256.
-func measure(ctx context.Context, file File) (int64, string, error) {
-	handle, err := os.Open(file.Path)
-	if err != nil {
-		return 0, "", unreadable(file, err)
-	}
-	defer handle.Close()
-	digest := sha256.New()
-	size, err := io.Copy(digest, contextReader{ctx, handle})
-	if ctx.Err() != nil {
-		return 0, "", canceled(ctx.Err())
-	}
-	if err != nil {
-		return 0, "", unreadable(file, err)
-	}
-	return size, base64.StdEncoding.EncodeToString(digest.Sum(nil)), nil
-}
-
-// contextReader stops reading once its context is done.
-type contextReader struct {
-	ctx  context.Context
-	file io.Reader
-}
-
-func (r contextReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.file.Read(p)
-}
-
-// fileReader reports each read of a file and remembers why one failed, so a
-// local problem is not mistaken for a network one.
-type fileReader struct {
-	file   io.Reader
-	onRead func(error)
-	mu     sync.Mutex
-	err    error
-}
-
-func (r *fileReader) Read(p []byte) (int, error) {
-	n, err := r.file.Read(p)
-	r.onRead(err)
-	if err != nil && err != io.EOF {
-		r.mu.Lock()
-		r.err = err
-		r.mu.Unlock()
-	}
-	return n, err
-}
-
-func (r *fileReader) failure() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.err
-}
-
-// SHA256Base64 returns the SHA-256 of a file as the API wants it, for
-// [Client.CreateDraft] and the Init calls.
-func SHA256Base64(path string) (string, error) {
-	_, digest, err := measure(context.Background(), File{Path: path})
-	return digest, err
-}
-
-// NewIdempotencyKey returns a random UUID for one logical call. Sending the
-// same key again returns the first answer instead of repeating the write.
-func NewIdempotencyKey() string {
-	var b [16]byte
-	rand.Read(b[:]) // never fails since Go 1.24
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

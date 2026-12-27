@@ -62,9 +62,9 @@ log.
 
 `SubmitFiles` uploads the files, waits for the Hub's checks and submits the
 observation if they find nothing. Otherwise it stays a draft: the findings are
-in `result.Observation.Checks`. Set `NoSubmit` to
-always leave a draft for the observer to review and submit in the web app, and
-`NoWait` to return as soon as the files are uploaded.
+in `result.Observation.Checks`. Set `NoSubmit` to always leave a draft for the
+observer to review and submit in the web app, and `NoWait` to return as soon as
+the files are uploaded.
 
 If a call fails after the draft was created, the draft stays, and
 `ObservationID` on the error names it.
@@ -76,7 +76,7 @@ extension.
 
 - **Drafts:** `ReplaceFile`, `AddAttachment`, `DeleteFile`, `DeleteAttachment`,
   `UpdateDraft`, `RunChecks`, `DismissFinding`, `SubmitDraft`, `DeleteDraft`.
-- **Reading:** `GetObservation`, `IterObservations`, `GetEvent`, `IterEvents`,
+- **Reading:** `GetObservation`, `Observations`, `GetEvent`, `Events`,
   `CheckObservation`, `DownloadFiles`.
 - **Keys:** `KeyExchange` and its sign-in calls get a Hub key for a user whose
   OccultWatcher key your program has.
@@ -91,6 +91,7 @@ Python and the `iota-hub` command, see
 ```bash
 go test ./...
 go vet ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 ```
 
 The client follows the

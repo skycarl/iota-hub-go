@@ -1,8 +1,8 @@
 package iotahub
 
-// ReportSite: Where the observer stood, as the report records it (PII). Visible only to
-// the observation's owner and to observation.view_pii holders; null for
-// everyone else.
+// ReportSite is where the observer stood, as the report records it (PII).
+// Visible only to the observation's owner and to observation.view_pii
+// holders; null for everyone else.
 type ReportSite struct {
 	// The observing location's name.
 	ObservingLocation string `json:"observing_location"`
@@ -27,7 +27,7 @@ type ReportSite struct {
 	StationAltitude string `json:"station_altitude"`
 }
 
-// ReportDetails: The report's equipment, conditions and timing (not PII).
+// ReportDetails is the report's equipment, conditions and timing (not PII).
 type ReportDetails struct {
 	// Started Observing time; ISO 8601 time of day (UTC), e.g. '04:12:07.245000'.
 	StartedObserving string `json:"started_observing"`
@@ -130,8 +130,9 @@ type ReportDetails struct {
 	UserSelectedEvents []int `json:"user_selected_events"`
 }
 
-// ReportDoubleStar: One entry of a JSON report's optionalData.analysis.doubleStars: the two
-// events of a double star and how the light splits between them.
+// ReportDoubleStar is one entry of a JSON report's
+// optionalData.analysis.doubleStars: the two events of a double star and how
+// the light splits between them.
 type ReportDoubleStar struct {
 	// Star A's event: a 1-based index into reportData.events.
 	EventA *int `json:"event_a"`
@@ -169,7 +170,8 @@ type ReportDoubleStar struct {
 	Hints *ReportDoubleStarHints `json:"hints"`
 }
 
-// ReportDoubleStarHints: A double star's hints: the two stars' magnitudes.
+// ReportDoubleStarHints holds a double star's hints: the two stars'
+// magnitudes.
 type ReportDoubleStarHints struct {
 	// The brighter star's event: a 1-based index into reportData.events.
 	BrighterEvent *int `json:"brighter_event"`
@@ -179,9 +181,10 @@ type ReportDoubleStarHints struct {
 	Magnitudes []ReportMagnitude `json:"magnitudes"`
 }
 
-// ReportEvent: One event (a disappearance/reappearance pair) of a JSON report. A double
-// star or an asteroid's satellite gives one report several events; the first
-// is also the report's top-level d_corrected / r_corrected / d_err / r_err.
+// ReportEvent is one event (a disappearance/reappearance pair) of a JSON
+// report. A double star or an asteroid's satellite gives one report several
+// events; the first is also the report's top-level d_corrected / r_corrected
+// / d_err / r_err.
 type ReportEvent struct {
 	// Disappearance time (already corrected in the report); ISO 8601 time of day
 	// (UTC), e.g. '04:12:07.245000'.
@@ -199,8 +202,8 @@ type ReportEvent struct {
 	SecondStar bool `json:"second_star"`
 }
 
-// ReportLightCurve: A JSON report's optionalData.lightCurve: the light curve file sent with the
-// report.
+// ReportLightCurve is a JSON report's optionalData.lightCurve: the light
+// curve file sent with the report.
 type ReportLightCurve struct {
 	// The light curve's file name.
 	File string `json:"file"`
@@ -214,8 +217,8 @@ type ReportLightCurve struct {
 	ComparisonStars *int `json:"comparison_stars"`
 }
 
-// ReportMagnitude: One band of a double star's hints.magnitudes. Here A is the brighter star
-// and B the fainter one, whichever goes first.
+// ReportMagnitude is one band of a double star's hints.magnitudes. Here A is
+// the brighter star and B the fainter one, whichever goes first.
 type ReportMagnitude struct {
 	// The band, as written: V, R.
 	Band string `json:"band"`
@@ -233,8 +236,8 @@ type ReportMagnitude struct {
 	CatalogueMag *float64 `json:"catalogue_mag"`
 }
 
-// ReportPrediction: A JSON report's optionalData.prediction: where the event was identified
-// from.
+// ReportPrediction is a JSON report's optionalData.prediction: where the
+// event was identified from.
 type ReportPrediction struct {
 	// Where the event came from, as the report writes it:
 	// OccultWatcherCloudMyEvents, OccultWatcherCloudSearch, OccultLocal, Pasted.
@@ -247,8 +250,8 @@ type ReportPrediction struct {
 	OWCEventID string `json:"owc_event_id"`
 }
 
-// ReportRecording: A JSON report's optionalData.recording: when the recording the light curve
-// came from starts and ends.
+// ReportRecording is a JSON report's optionalData.recording: when the
+// recording the light curve came from starts and ends.
 type ReportRecording struct {
 	// Recording start, ISO 8601 UTC ('...Z')
 	StartUTC string `json:"start_utc"`
@@ -256,7 +259,8 @@ type ReportRecording struct {
 	EndUTC string `json:"end_utc"`
 }
 
-// ReportStarB: The report's test of whether the second star of a double star is real.
+// ReportStarB is the report's test of whether the second star of a double
+// star is real.
 type ReportStarB struct {
 	// The test's p-value.
 	PValue *float64 `json:"p_value"`
@@ -289,8 +293,8 @@ type ReportStarB struct {
 	Z *float64 `json:"z"`
 }
 
-// ReportSubmission: A JSON report's optionalData.submission region and station number (the
-// announced station position is in the PII report_site).
+// ReportSubmission is a JSON report's optionalData.submission region and
+// station number (the announced station position is in [ReportSite]).
 type ReportSubmission struct {
 	// The region reported to, as the report writes it: Australasia, Europe,
 	// NorthAmerica, Other.
@@ -299,8 +303,9 @@ type ReportSubmission struct {
 	StationNumber *int `json:"station_number"`
 }
 
-// ReportTimingCorrections: A JSON report's optionalData.analysis.timingCorrections: the corrections the
-// observer entered when reporting, already in every time and error reported.
+// ReportTimingCorrections is a JSON report's
+// optionalData.analysis.timingCorrections: the corrections the observer entered
+// when reporting, already in every time and error reported.
 type ReportTimingCorrections struct {
 	// Added to every time, seconds; positive when the recorded times were early.
 	OffsetSeconds *float64 `json:"offset_seconds"`
@@ -318,8 +323,8 @@ type ReportTimingCorrections struct {
 	ErrorsCombined string `json:"errors_combined"`
 }
 
-// ReportTimingDetail: A JSON report's optionalData.timing beyond the video values: how the
-// camera's delays were handled and how good the time base is.
+// ReportTimingDetail is a JSON report's optionalData.timing beyond the video
+// values: how the camera's delays were handled and how good the time base is.
 type ReportTimingDetail struct {
 	// How the camera's instrumental delays were dealt with, as the report writes
 	// it: AppliedByTangra, AppliedToLightCurve, AcquisitionDelayApplied,

@@ -27,15 +27,10 @@ func (c *Client) KeyExchangeSignInStart(ctx context.Context, owAPIKey, client st
 // error code sign_in_pending means the user has not approved it yet: call
 // again after the Interval of the sign-in.
 func (c *Client) KeyExchangeSignInCollect(ctx context.Context, requestID, collectCode string) (*KeyExchangeResult, error) {
-	out := new(KeyExchangeResult)
-	err := c.do(ctx, apiCall{
+	return send[KeyExchangeResult](ctx, c, apiCall{
 		method: http.MethodPost, path: apiPath("key-exchange", "sign-in", requestID, "collect"),
-		withoutKey: true, in: CollectRequest{CollectCode: collectCode}, out: out,
+		withoutKey: true, in: CollectRequest{CollectCode: collectCode},
 	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func exchange[T any](ctx context.Context, c *Client, path, owAPIKey, client string) (*T, error) {
@@ -43,45 +38,21 @@ func exchange[T any](ctx context.Context, c *Client, path, owAPIKey, client stri
 	if err != nil {
 		return nil, err
 	}
-	out := new(T)
-	err = c.do(ctx, apiCall{
+	return send[T](ctx, c, apiCall{
 		method: http.MethodPost, path: path, withoutKey: true, owAPIKey: key,
-		in: KeyExchangeRequest{Client: client}, out: out,
+		in: KeyExchangeRequest{Client: client},
 	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
-// String describes the result without its API key.
-func (r KeyExchangeResult) String() string {
-	return "iotahub.KeyExchangeResult(key " + r.KeyID + ")"
+// KeyExchangeRequest names the application asking for a key.
+type KeyExchangeRequest struct {
+	Client string `json:"client,omitempty"`
 }
 
-// GoString describes the result without its API key.
-func (r KeyExchangeResult) GoString() string { return r.String() }
-
-// String describes the sign-in without its collect code.
-func (s SignInStarted) String() string {
-	return "iotahub.SignInStarted(" + s.RequestID + ")"
-}
-
-// GoString describes the sign-in without its collect code.
-func (s SignInStarted) GoString() string { return s.String() }
-
-// KeyExchangeAccount: The Hub account an exchanged key belongs to.
-type KeyExchangeAccount struct {
-	// The Hub account's email address.
-	Email string `json:"email"`
-	// The Hub account's display name, when set.
-	DisplayName string `json:"display_name"`
-}
-
-// KeyExchangeResult: A Hub API key issued for an OccultWatcher identity. The key is shown only in
-// this response. It replaces any key issued to the same Hub account for the
-// same application by an earlier exchange, expires after 90 days, and is
-// limited to observer actions.
+// KeyExchangeResult is a Hub API key issued for an OccultWatcher identity.
+// The key is shown only in this response. It replaces any key issued to the
+// same Hub account for the same application by an earlier exchange, expires
+// after 90 days, and is limited to observer actions.
 type KeyExchangeResult struct {
 	// Send this in the X-API-Key header on every other call.
 	APIKey string `json:"api_key"`
@@ -96,10 +67,26 @@ type KeyExchangeResult struct {
 	Client string `json:"client"`
 }
 
-// SignInStarted: A browser sign-in, started because no Hub account matched automatically.
-// Open verification_url in the user's browser, then poll POST
-// /public/v1/key-exchange/sign-in/{request_id}/collect with collect_code every
-// interval seconds until it answers 200.
+// String describes the result without its API key.
+func (r KeyExchangeResult) String() string {
+	return "iotahub.KeyExchangeResult(key " + r.KeyID + ")"
+}
+
+// GoString describes the result without its API key.
+func (r KeyExchangeResult) GoString() string { return r.String() }
+
+// KeyExchangeAccount is the Hub account an exchanged key belongs to.
+type KeyExchangeAccount struct {
+	// The Hub account's email address.
+	Email string `json:"email"`
+	// The Hub account's display name, when set.
+	DisplayName string `json:"display_name"`
+}
+
+// SignInStarted is a browser sign-in, started because no Hub account matched
+// automatically. Open verification_url in the user's browser, then poll POST
+// /public/v1/key-exchange/sign-in/{request_id}/collect with collect_code
+// every interval seconds until it answers 200.
 type SignInStarted struct {
 	// Identifies the sign-in.
 	RequestID string `json:"request_id"`
@@ -118,3 +105,22 @@ type SignInStarted struct {
 	// it.
 	Client string `json:"client"`
 }
+
+// String describes the sign-in without its collect code.
+func (s SignInStarted) String() string {
+	return "iotahub.SignInStarted(" + s.RequestID + ")"
+}
+
+// GoString describes the sign-in without its collect code.
+func (s SignInStarted) GoString() string { return s.String() }
+
+// CollectRequest is the body of [Client.KeyExchangeSignInCollect].
+type CollectRequest struct {
+	CollectCode string `json:"collect_code"`
+}
+
+// String hides the collect code.
+func (r CollectRequest) String() string { return "iotahub.CollectRequest" }
+
+// GoString hides the collect code.
+func (r CollectRequest) GoString() string { return r.String() }

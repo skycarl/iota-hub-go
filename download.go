@@ -300,16 +300,3 @@ func fileExists(file download) *Error {
 		"Download into another directory, or overwrite it.",
 		map[string]any{"path": file.path, "slot": file.slot})
 }
-
-// withoutPath drops the path the os package puts in its errors.
-func withoutPath(err error) error {
-	var pathError *fs.PathError
-	if errors.As(err, &pathError) {
-		return pathError.Err
-	}
-	var linkError *os.LinkError
-	if errors.As(err, &linkError) {
-		return linkError.Err
-	}
-	return err
-}

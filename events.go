@@ -5,7 +5,6 @@ import (
 	"iter"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 )
 
@@ -57,12 +56,14 @@ func (f EventFilter) query() url.Values {
 
 // ListEvents returns one page of events.
 func (c *Client) ListEvents(ctx context.Context, filter EventFilter) (*EventList, error) {
-	return list[EventList](ctx, c, "/events", filter.query())
+	return send[EventList](ctx, c, apiCall{
+		method: http.MethodGet, path: "/events", query: filter.query(),
+	})
 }
 
-// IterEvents returns every matching event, fetching pages as needed. It stops
+// Events returns every matching event, fetching pages as needed. It stops
 // after the first error.
-func (c *Client) IterEvents(ctx context.Context, filter EventFilter) iter.Seq2[*Event, error] {
+func (c *Client) Events(ctx context.Context, filter EventFilter) iter.Seq2[*Event, error] {
 	return pages(filter.Cursor, func(cursor string) ([]Event, string, error) {
 		filter := filter
 		filter.Cursor = cursor
@@ -76,60 +77,20 @@ func (c *Client) IterEvents(ctx context.Context, filter EventFilter) iter.Seq2[*
 
 // GetEvent returns one event.
 func (c *Client) GetEvent(ctx context.Context, eventID string) (*Event, error) {
-	return send[Event](ctx, c, http.MethodGet, apiPath("events", eventID), "", nil)
+	return send[Event](ctx, c, apiCall{
+		method: http.MethodGet, path: apiPath("events", eventID),
+	})
 }
 
 // ListEventFiles returns temporary download links for an event's files.
 // [Client.DownloadFiles] saves them.
 func (c *Client) ListEventFiles(ctx context.Context, eventID string) (*EventFileList, error) {
-	return send[EventFileList](ctx, c, http.MethodGet, apiPath("events", eventID, "files"), "", nil)
+	return send[EventFileList](ctx, c, apiCall{
+		method: http.MethodGet, path: apiPath("events", eventID, "files"),
+	})
 }
 
-func list[T any](ctx context.Context, c *Client, path string, query url.Values) (*T, error) {
-	out := new(T)
-	if err := c.do(ctx, apiCall{method: http.MethodGet, path: path, query: query, out: out}); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func pages[T any](cursor string, fetch func(cursor string) ([]T, string, error)) iter.Seq2[*T, error] {
-	return func(yield func(*T, error) bool) {
-		for cursor := cursor; ; {
-			items, next, err := fetch(cursor)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			for i := range items {
-				if !yield(&items[i], nil) {
-					return
-				}
-			}
-			if next == "" {
-				return
-			}
-			cursor = next
-		}
-	}
-}
-
-// set adds the values that are not empty.
-func set(q url.Values, name string, values ...string) {
-	for _, value := range values {
-		if value != "" {
-			q.Add(name, value)
-		}
-	}
-}
-
-func setLimit(q url.Values, limit int) {
-	if limit != 0 {
-		q.Set("limit", strconv.Itoa(limit))
-	}
-}
-
-// Event: An event as the public API returns it.
+// Event is an event as the public API returns it.
 type Event struct {
 	// Event id.
 	EventID string `json:"event_id"`
@@ -162,7 +123,7 @@ type Event struct {
 	Files map[string]*FileVersion `json:"files"`
 }
 
-// EventList: One page of events.
+// EventList is one page of events.
 type EventList struct {
 	Items []Event `json:"items"`
 	// Pass as the cursor query parameter to get the next page. Null on the last
@@ -170,8 +131,17 @@ type EventList struct {
 	NextCursor string `json:"next_cursor"`
 }
 
-// EventFileLink: A temporary download link for an event file. Multiple files can share the
-// damit or ground_track slot.
+// EventFileList holds the download links of [Client.ListEventFiles].
+type EventFileList struct {
+	// Event the files belong to.
+	EventID string          `json:"event_id"`
+	Files   []EventFileLink `json:"files"`
+	// Seconds until the URLs expire.
+	ExpiresIn int `json:"expires_in"`
+}
+
+// EventFileLink is a temporary download link for an event file. Multiple
+// files can share the damit or ground_track slot.
 type EventFileLink struct {
 	// File type, such as occelmnt or attachment.
 	Slot string `json:"slot"`
@@ -182,14 +152,5 @@ type EventFileLink struct {
 	// Temporary download URL; use without an API key.
 	URL string `json:"url"`
 	// Seconds until the URL expires.
-	ExpiresIn int `json:"expires_in"`
-}
-
-// EventFileList: GET /public/v1/events/{id}/files.
-type EventFileList struct {
-	// Event the files belong to.
-	EventID string          `json:"event_id"`
-	Files   []EventFileLink `json:"files"`
-	// Seconds until the URLs expire.
 	ExpiresIn int `json:"expires_in"`
 }
