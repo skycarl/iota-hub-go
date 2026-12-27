@@ -62,7 +62,7 @@ log.
 
 `SubmitFiles` uploads the files, waits for the Hub's checks and submits the
 observation if they find nothing. Otherwise it stays a draft: the findings are
-in `result.Observation.Checks`. Submitting cannot be undone. Set `NoSubmit` to
+in `result.Observation.Checks`. Set `NoSubmit` to
 always leave a draft for the observer to review and submit in the web app, and
 `NoWait` to return as soon as the files are uploaded.
 

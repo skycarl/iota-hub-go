@@ -74,8 +74,8 @@ func (c *Client) UpdateDraft(ctx context.Context, observationID string, request 
 	return send[Observation](ctx, c, http.MethodPatch, apiPath("observations", observationID), "", request)
 }
 
-// SubmitDraft submits a draft, which cannot be undone. Submitting an
-// observation again is safe and returns its current state.
+// SubmitDraft submits a draft. Submitting an observation again is safe and
+// returns its current state.
 func (c *Client) SubmitDraft(ctx context.Context, observationID string, request SubmitRequest, idempotencyKey string) (*Observation, error) {
 	return send[Observation](ctx, c, http.MethodPost, apiPath("observations", observationID, "submit"), keyOrNew(idempotencyKey), request)
 }
