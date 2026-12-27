@@ -348,6 +348,25 @@ func TestKeyExchange(t *testing.T) {
 	}
 }
 
+// The user approves only if the browser shows the same code, so a program cannot
+// go on without it.
+func TestConnectNeedsUserCode(t *testing.T) {
+	hub := serveAnswers(t, answer{status: 201, body: connectAnswer},
+		answer{status: 201, body: strings.Replace(connectAnswer, "BCDF-GHJK", "", 1)})
+	c, _ := newTestClient(t, hub.URL)
+	started, err := c.KeyExchangeConnectStart(t.Context(), "gopyote")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started.UserCode != "BCDF-GHJK" || started.CollectCode != testCollect || started.Interval != 5 {
+		t.Error("the answer was not read in full")
+	}
+	_, err = c.KeyExchangeConnectStart(t.Context(), "gopyote")
+	if e := wantError(t, err, CodeInvalidResponse); !reflect.DeepEqual(e.Details["fields"], []string{"user_code"}) {
+		t.Errorf("fields = %v", e.Details["fields"])
+	}
+}
+
 // Conventions, section 5: the string form of a model hides its secrets.
 func TestCollectRequestHidesCode(t *testing.T) {
 	wantNoSecrets(t, CollectRequest{CollectCode: testCollect}, &CollectRequest{CollectCode: testCollect})
