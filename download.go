@@ -76,7 +76,7 @@ func (c *Client) DownloadFiles(ctx context.Context, source Source, id, directory
 	if directory == "" {
 		directory = "."
 	}
-	if info, err := os.Stat(directory); err == nil && !info.IsDir() || errors.Is(err, syscall.ENOTDIR) {
+	if info, err := os.Stat(directory); err == nil && !info.IsDir() {
 		return nil, notADirectory(directory)
 	}
 	if len(files) == 0 {
