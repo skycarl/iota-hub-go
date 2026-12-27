@@ -35,6 +35,11 @@ const (
 // the API.
 const (
 	CodeUploadFailed       = "upload_failed"
+	CodeDownloadFailed     = "download_failed"
+	CodeFileExists         = "file_exists"
+	CodeNotADirectory      = "not_a_directory"
+	CodeNotWritable        = "not_writable"
+	CodeInvalidExtension   = "invalid_extension"
 	CodeTransportError     = "transport_error"
 	CodeTimeout            = "timeout"
 	CodeAmbiguousFiles     = "ambiguous_files"
@@ -77,7 +82,7 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Err }
 
 // ObservationID returns the observation the error is about, or "" if it names
-// none. After a failed [Client.UploadDraft] it is the draft left on the Hub.
+// none. After a failed [Client.SubmitFiles] it is the draft left on the Hub.
 func (e *Error) ObservationID() string {
 	id, _ := e.Details["observation_id"].(string)
 	return id
@@ -86,9 +91,9 @@ func (e *Error) ObservationID() string {
 // Kind returns the category of the error.
 func (e *Error) Kind() Kind {
 	switch {
-	case e.Code == CodeUploadFailed:
+	case e.Code == CodeUploadFailed || e.Code == CodeDownloadFailed:
 		// The status is the storage service's. Its 403 means an expired
-		// target or a changed file, not a bad API key.
+		// link or a changed file, not a bad API key.
 		return KindOther
 	case e.Status == http.StatusTooManyRequests || e.Code == "rate_limited":
 		return KindRateLimit

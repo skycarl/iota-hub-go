@@ -30,8 +30,8 @@ const (
 
 	// requestTimeout bounds one attempt of an API request.
 	requestTimeout = 30 * time.Second
-	// uploadStallTimeout ends an upload that stops making progress. There is
-	// no limit on the whole upload: an aperture record can be 500 MB.
+	// uploadStallTimeout ends an upload or download that stops making progress. There is
+	// no limit on the whole transfer: an aperture record can be 500 MB.
 	uploadStallTimeout = 60 * time.Second
 	// uploadFinishTimeout replaces it once the whole file has been read: the
 	// last megabytes can still sit in network buffers, out of sight.
@@ -66,7 +66,7 @@ func WithUserAgent(userAgent string) Option {
 }
 
 // WithHTTPClient sends requests through a copy of httpClient, for example one
-// that uses a proxy. Its Timeout applies to uploads too, so leave it unset or
+// that uses a proxy. Its Timeout applies to uploads and downloads too, so leave it unset or
 // long. Redirects are never followed.
 func WithHTTPClient(httpClient *http.Client) Option {
 	return func(c *Client) {
@@ -79,6 +79,21 @@ func WithHTTPClient(httpClient *http.Client) Option {
 // New returns a client for the given API key. Observers create keys in the
 // web app.
 func New(apiKey string, options ...Option) (*Client, error) {
+	key, err := cleanKey(apiKey, "api_key", "Copy the key again from the API keys page, as one line.")
+	if err != nil {
+		return nil, err
+	}
+	c, err := NewWithoutKey(options...)
+	if err != nil {
+		return nil, err
+	}
+	c.apiKey = key
+	return c, nil
+}
+
+// NewWithoutKey returns a client for the KeyExchange calls, which run before
+// there is an API key. Every other call needs [New].
+func NewWithoutKey(options ...Option) (*Client, error) {
 	c := &Client{
 		baseURL:      DefaultBaseURL,
 		userAgent:    defaultUserAgent,
@@ -99,9 +114,6 @@ func New(apiKey string, options ...Option) (*Client, error) {
 	c.http = &httpClient
 
 	var err error
-	if c.apiKey, err = cleanAPIKey(apiKey); err != nil {
-		return nil, err
-	}
 	if c.baseURL, err = cleanBaseURL(c.baseURL); err != nil {
 		return nil, err
 	}
@@ -124,18 +136,27 @@ func (c Client) String() string { return "iotahub.Client(" + c.baseURL + ")" }
 // GoString describes the client without its API key.
 func (c Client) GoString() string { return c.String() }
 
-func cleanAPIKey(apiKey string) (string, error) {
-	const hint = "Copy the key again from the API keys page, as one line."
-	key := strings.TrimSpace(apiKey)
+func missingKey() *Error {
+	return newError(CodeMissingAPIKey, "No IOTA Hub API key was given.",
+		"Create a key on the API keys page of IOTA Hub.", nil)
+}
+
+// cleanKey returns a key that can be sent as a header, or an error that does
+// not quote it.
+func cleanKey(value, field, hint string) (string, error) {
+	key := strings.TrimSpace(value)
 	if key == "" {
-		return "", newError(CodeMissingAPIKey, "No IOTA Hub API key was given.",
-			"Create a key on the API keys page of IOTA Hub.", nil)
+		if field == "api_key" {
+			return "", missingKey()
+		}
+		return "", newError(CodeInvalidConfig, "No OccultWatcher API key was given.", hint,
+			map[string]any{"field": field})
 	}
 	for _, r := range key {
 		if r < '!' || r > '~' {
 			return "", newError(CodeInvalidConfig,
 				"The API key contains a space, a control character or a non-ASCII character, so it cannot be sent.",
-				hint, map[string]any{"field": "api_key"})
+				hint, map[string]any{"field": field})
 		}
 	}
 	return key, nil
@@ -164,9 +185,24 @@ func cleanBaseURL(baseURL string) (string, error) {
 		map[string]any{"field": "base_url", "base_url": baseURL})
 }
 
-// call sends one API request, retrying 429, 5xx and network failures, and
-// decodes the answer into out unless out is nil.
-func (c *Client) call(ctx context.Context, method, path, idempotencyKey string, in, out any) error {
+// apiCall is one request to the API.
+type apiCall struct {
+	method, path   string
+	query          url.Values
+	idempotencyKey string
+	// withoutKey leaves out the Hub key. owAPIKey is sent if it is set.
+	withoutKey bool
+	owAPIKey   string
+	in, out    any
+}
+
+// do sends a call, retrying 429, 5xx and network failures, and decodes the
+// answer into out unless out is nil.
+func (c *Client) do(ctx context.Context, call apiCall) error {
+	method, path, idempotencyKey, in, out := call.method, call.path, call.idempotencyKey, call.in, call.out
+	if c.apiKey == "" && !call.withoutKey {
+		return missingKey()
+	}
 	// Escaping leaves these as they are, and a proxy that tidies the path would
 	// send the request to another resource.
 	for _, segment := range strings.Split(path[1:], "/") {
@@ -185,7 +221,7 @@ func (c *Client) call(ctx context.Context, method, path, idempotencyKey string, 
 	}
 
 	for attempt := 0; ; attempt++ {
-		status, header, answer, err := c.attempt(ctx, method, path, idempotencyKey, body)
+		status, header, answer, err := c.attempt(ctx, call, body)
 		wait := min(backoffBase<<attempt, backoffCap)
 
 		var failure *Error
@@ -229,7 +265,7 @@ func (c *Client) call(ctx context.Context, method, path, idempotencyKey string, 
 	}
 }
 
-func (c *Client) attempt(ctx context.Context, method, path, idempotencyKey string, body []byte) (int, http.Header, []byte, error) {
+func (c *Client) attempt(ctx context.Context, call apiCall, body []byte) (int, http.Header, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
@@ -237,18 +273,27 @@ func (c *Client) attempt(ctx context.Context, method, path, idempotencyKey strin
 	if body != nil {
 		reader = bytes.NewReader(body)
 	}
-	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+apiPrefix+path, reader)
+	address := c.baseURL + apiPrefix + call.path
+	if len(call.query) > 0 {
+		address += "?" + call.query.Encode()
+	}
+	request, err := http.NewRequestWithContext(ctx, call.method, address, reader)
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	request.Header.Set("X-API-Key", c.apiKey)
+	if !call.withoutKey {
+		request.Header.Set("X-API-Key", c.apiKey)
+	}
+	if call.owAPIKey != "" {
+		request.Header.Set("OW-ApiKey", call.owAPIKey)
+	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", c.userAgent)
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if idempotencyKey != "" {
-		request.Header.Set("Idempotency-Key", idempotencyKey)
+	if call.idempotencyKey != "" {
+		request.Header.Set("Idempotency-Key", call.idempotencyKey)
 	}
 
 	response, err := c.http.Do(request)
@@ -409,6 +454,28 @@ func (t *UploadTarget) missing() []string {
 	return empty("slot", t.Slot, "filename", t.Filename, "upload_url", t.UploadURL, "file_key", t.FileKey)
 }
 
+func (e *Event) missing() []string {
+	return empty("event_id", e.EventID, "status", e.Status)
+}
+
+func (l *FileList) missing() []string { return empty("observation_id", l.ObservationID) }
+
+func (l *EventFileList) missing() []string { return empty("event_id", l.EventID) }
+
+func (c *Checks) missing() []string {
+	return empty("run_id", c.RunID, "status", c.Status)
+}
+
+func (r *CheckResponse) missing() []string { return empty("found", r.Found) }
+
+func (r *KeyExchangeResult) missing() []string {
+	return empty("api_key", r.APIKey, "key_id", r.KeyID)
+}
+
+func (s *SignInStarted) missing() []string {
+	return empty("request_id", s.RequestID, "collect_code", s.CollectCode, "verification_url", s.VerificationURL)
+}
+
 // empty takes names and values in turn and returns the names without a value.
 func empty(pairs ...string) []string {
 	var names []string
@@ -427,13 +494,8 @@ func canceled(err error) *Error {
 }
 
 func unreadableFile(slot, path string, err error) *Error {
-	reason := err
-	var pathError *os.PathError
-	if errors.As(err, &pathError) {
-		reason = pathError.Err
-	}
 	e := newError(CodeMissingFiles,
-		fmt.Sprintf("Cannot read the %s file %s: %v.", slot, filepath.Base(path), reason),
+		fmt.Sprintf("Cannot read the %s file %s: %v.", slot, filepath.Base(path), withoutPath(err)),
 		"Check that the file still exists and can be opened.",
 		map[string]any{"missing": []string{slot}, "slot": slot, "path": path})
 	e.Err = err

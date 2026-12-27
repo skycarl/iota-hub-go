@@ -27,6 +27,7 @@ var uuid4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9
 // recorded is one request a test server received.
 type recorded struct {
 	Method, Path     string
+	Query            string
 	Header           http.Header
 	Body             []byte
 	ContentLength    int64
@@ -61,7 +62,7 @@ func serve(t *testing.T, handler func(http.ResponseWriter, *http.Request, record
 	s := &testServer{}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		request := recorded{r.Method, r.URL.EscapedPath(), r.Header.Clone(), body, r.ContentLength, r.TransferEncoding}
+		request := recorded{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, r.Header.Clone(), body, r.ContentLength, r.TransferEncoding}
 		s.mu.Lock()
 		s.seen = append(s.seen, request)
 		s.mu.Unlock()

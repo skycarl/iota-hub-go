@@ -2,6 +2,8 @@ package iotahub
 
 import (
 	"encoding/json"
+	"maps"
+	"net/url"
 	"os"
 	"reflect"
 	"slices"
@@ -40,18 +42,70 @@ func loadSpec(t *testing.T) document {
 	return doc
 }
 
-// Every model field must exist in the API's schema with a matching type, and
-// request models must send every required field.
+// The models must cover the whole API: every schema and every field, with a
+// matching type. Request models must always send every required field.
 func TestModelsMatchSpec(t *testing.T) {
 	doc := loadSpec(t)
 	requests := []any{
-		DeclaredFile{}, DraftCreateRequest{}, InitUploadRequest{},
-		FinalizeUploadRequest{}, FinalizeAttachmentRequest{},
+		CheckRequest{}, CollectRequest{}, DeclaredFile{}, DismissRequest{},
+		DraftCreateRequest{}, DraftUpdateRequest{}, FinalizeAttachmentRequest{},
+		FinalizeUploadRequest{}, InitUploadRequest{}, KeyExchangeRequest{},
+		SubmitRequest{},
 	}
 	responses := []any{
-		DraftCreated{}, UploadTarget{}, Observation{}, ObservationMetadata{},
-		FileVersion{}, Attachment{}, ReportParse{}, Readiness{}, Checks{},
-		Finding{}, Evidence{}, SkippedCheck{},
+		Attachment{},
+		CheckEvent{},
+		CheckObservation{},
+		CheckResponse{},
+		Checks{},
+		Dismissal{},
+		DraftCreated{},
+		Event{},
+		EventFileLink{},
+		EventFileList{},
+		EventList{},
+		Evidence{},
+		FileLink{},
+		FileList{},
+		FileVersion{},
+		Finding{},
+		KeyExchangeAccount{},
+		KeyExchangeResult{},
+		OWC{},
+		OWCCandidate{},
+		OWCMismatch{},
+		OWCResolution{},
+		Observation{},
+		ObservationList{},
+		ObservationMetadata{},
+		Readiness{},
+		ReportDetails{},
+		ReportDoubleStar{},
+		ReportDoubleStarHints{},
+		ReportEvent{},
+		ReportLightCurve{},
+		ReportMagnitude{},
+		ReportParse{},
+		ReportPrediction{},
+		ReportRecording{},
+		ReportSite{},
+		ReportStarB{},
+		ReportSubmission{},
+		ReportTimingCorrections{},
+		ReportTimingDetail{},
+		SignInStarted{},
+		SkippedCheck{},
+		UploadTarget{},
+	}
+	// Error reads the API's error body itself.
+	covered := map[string]bool{"PublicError": true}
+	for _, model := range slices.Concat(requests, responses) {
+		covered["Public"+reflect.TypeOf(model).Name()] = true
+	}
+	for name := range doc.Components.Schemas {
+		if strings.HasPrefix(name, "Public") && !covered[name] {
+			t.Errorf("no model for %s", name)
+		}
 	}
 	for i, model := range slices.Concat(requests, responses) {
 		typ := reflect.TypeOf(model)
@@ -63,6 +117,9 @@ func TestModelsMatchSpec(t *testing.T) {
 			sent := map[string]bool{}
 			for _, field := range reflect.VisibleFields(typ) {
 				name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+				if name == "-" {
+					continue
+				}
 				property, ok := want.Properties[name]
 				if !ok {
 					t.Errorf("%s: the API has no field %q", field.Name, name)
@@ -72,6 +129,11 @@ func TestModelsMatchSpec(t *testing.T) {
 					t.Errorf("%s: Go type %v does not fit the API's %q", field.Name, field.Type, name)
 				}
 				sent[name] = options != "omitempty"
+			}
+			for name := range want.Properties {
+				if _, ok := sent[name]; !ok {
+					t.Errorf("the model lacks the field %q", name)
+				}
 			}
 			if i < len(requests) {
 				for _, name := range want.Required {
@@ -86,9 +148,16 @@ func TestModelsMatchSpec(t *testing.T) {
 
 func fits(typ reflect.Type, s schema) bool {
 	for _, option := range s.AnyOf {
-		if option.Type != "null" {
-			return fits(typ, option)
+		if option.Type == "null" {
+			continue
 		}
+		// Null and zero differ for a number or boolean. Requests can leave a
+		// zero out instead.
+		switch typ.Kind() {
+		case reflect.Bool, reflect.Float64:
+			return false
+		}
+		return fits(typ, option)
 	}
 	if typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
@@ -103,6 +172,8 @@ func fits(typ reflect.Type, s schema) bool {
 		return typ.Kind() == reflect.Bool
 	case "integer":
 		return typ.Kind() == reflect.Int || typ.Kind() == reflect.Int64
+	case "number":
+		return typ.Kind() == reflect.Float64
 	case "array":
 		return typ.Kind() == reflect.Slice && fits(typ.Elem(), *s.Items)
 	case "object":
@@ -126,23 +197,60 @@ func TestSlotsMatchSpec(t *testing.T) {
 	}
 }
 
+// Every operation of the API must have a method, named after its operation_id.
 func TestOperationsMatchSpec(t *testing.T) {
+	client := reflect.TypeFor[*Client]()
+	for path, operations := range loadSpec(t).Paths {
+		for method, raw := range operations {
+			var operation struct {
+				ID string `json:"operationId"`
+			}
+			if err := json.Unmarshal(raw, &operation); err != nil {
+				t.Fatal(err)
+			}
+			name := ""
+			for _, word := range strings.Split(strings.TrimPrefix(operation.ID, "public_"), "_") {
+				name += strings.ToUpper(word[:1]) + word[1:]
+			}
+			if _, ok := client.MethodByName(name); !ok {
+				t.Errorf("no method %s for %s %s", name, method, path)
+			}
+		}
+	}
+}
+
+// Every filter of the API must be sent under its name.
+func TestFiltersMatchSpec(t *testing.T) {
+	events := EventFilter{
+		Status: []string{"a", "b"}, AsteroidID: "a", AsteroidName: "a", StarID: "a", DateFrom: "a", DateTo: "a",
+		ObserverNames: []string{"a", "b"}, WaitingFor: "a", AssignedReviewerID: []string{"a"},
+		SortBy: "a", SortOrder: "a", Limit: 1, Cursor: "a",
+	}
+	observations := ObservationFilter{
+		ObserverNames: []string{"a", "b"}, EventStatusGroup: "a", SubmissionStatus: "a", AsteroidID: "a",
+		AsteroidName: "a", StarID: "a", ResultType: []string{"a"}, UngroupedOnly: true, DateFrom: "a",
+		DateTo: "a", SortBy: "a", SortOrder: "a", Limit: 1, Cursor: "a",
+	}
 	paths := loadSpec(t).Paths
-	for _, operation := range []string{
-		"post /observations/drafts",
-		"get /observations/{observation_id}",
-		"delete /observations/{observation_id}",
-		"post /observations/{observation_id}/finalize",
-		"delete /observations/{observation_id}/files/{slot}",
-		"post /observations/{observation_id}/files/{slot}/upload/init",
-		"post /observations/{observation_id}/files/{slot}/upload/finalize",
-		"post /observations/{observation_id}/attachments/upload/init",
-		"post /observations/{observation_id}/attachments/upload/finalize",
-		"delete /observations/{observation_id}/attachments/{attachment_id}",
-	} {
-		method, path, _ := strings.Cut(operation, " ")
-		if _, ok := paths[apiPrefix+path][method]; !ok {
-			t.Errorf("the API has no operation %s", operation)
+	for path, query := range map[string]url.Values{"/events": events.query(), "/observations": observations.query()} {
+		var operation struct {
+			Parameters []struct {
+				Name string `json:"name"`
+				In   string `json:"in"`
+			} `json:"parameters"`
+		}
+		if err := json.Unmarshal(paths[apiPrefix+path]["get"], &operation); err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		for _, parameter := range operation.Parameters {
+			if parameter.In == "query" {
+				want = append(want, parameter.Name)
+			}
+		}
+		slices.Sort(want)
+		if got := slices.Sorted(maps.Keys(query)); !slices.Equal(got, want) {
+			t.Errorf("%s: filters are %v, the API has %v", path, got, want)
 		}
 	}
 }

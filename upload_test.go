@@ -379,7 +379,7 @@ func TestUploadDraft(t *testing.T) {
 		{Slot: SlotAttachment, Path: writeFile(t, "plot.png", "plot 2"), Name: "plot2.png"},
 	}
 	var messages []string
-	observation, err := c.UploadDraft(t.Context(), files, func(m string) { messages = append(messages, m) })
+	observation, err := uploadDraft(c, t.Context(), files, func(m string) { messages = append(messages, m) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestUploadRecovery(t *testing.T) {
 				return 0
 			}
 			c, _ := newTestClient(t, hub.api.URL)
-			_, err := c.UploadDraft(t.Context(), []File{
+			_, err := uploadDraft(c, t.Context(), []File{
 				{Slot: SlotReport, Path: writeFile(t, "r.xlsx", "report")},
 				{Slot: test.slot, Path: writeFile(t, "pyote.log", "log lines"), Name: "pyote_log.txt"},
 			}, nil)
@@ -485,7 +485,7 @@ func TestSecondUploadFailureLeavesDraft(t *testing.T) {
 			hub := newFakeHub(t)
 			hub.s3Fail = func(int) int { return 403 }
 			c, _ := newTestClient(t, hub.api.URL)
-			_, err := c.UploadDraft(t.Context(), []File{{Slot: slot, Path: writeFile(t, "a.xlsx", "x")}}, nil)
+			_, err := uploadDraft(c, t.Context(), []File{{Slot: slot, Path: writeFile(t, "a.xlsx", "x")}}, nil)
 			e := wantError(t, err, CodeUploadFailed)
 			if e.Status != 403 || e.Details["slot"] != slot || e.Details["observation_id"] != "obs-1" || e.ObservationID() != "obs-1" {
 				t.Errorf("error = %+v", e)
@@ -518,7 +518,7 @@ func TestObservationIDInDetails(t *testing.T) {
 				hub.serveAPI(w, r, request)
 			})
 			c, _ := newTestClient(t, api.URL)
-			_, err := c.UploadDraft(t.Context(), []File{{Slot: SlotReport, Path: writeFile(t, "a.xlsx", "x")}}, nil)
+			_, err := uploadDraft(c, t.Context(), []File{{Slot: SlotReport, Path: writeFile(t, "a.xlsx", "x")}}, nil)
 			if e := wantError(t, err, "refused"); e.ObservationID() != test.want {
 				t.Errorf("Details = %v, want observation_id %s", e.Details, test.want)
 			}
@@ -544,7 +544,7 @@ func TestFileVanishes(t *testing.T) {
 		path := writeFile(t, "a.xlsx", "x")
 		hub.created = func() { os.Remove(path) }
 		c, _ := newTestClient(t, hub.api.URL)
-		_, err := c.UploadDraft(t.Context(), []File{{Slot: SlotReport, Path: path}}, nil)
+		_, err := uploadDraft(c, t.Context(), []File{{Slot: SlotReport, Path: path}}, nil)
 		check(t, err, path)
 		if want := []string{"POST /observations/drafts"}; hub.uploadCount() != 0 || !slices.Equal(hub.api.calls(), want) {
 			t.Errorf("%d uploads and calls %v, want no retry", hub.uploadCount(), hub.api.calls())
@@ -556,7 +556,7 @@ func TestFileVanishes(t *testing.T) {
 		hub.s3Fail = func(int) int { return 403 }
 		path := writeFile(t, "a.xlsx", "x")
 		c, _ := newTestClient(t, hub.api.URL)
-		_, err := c.UploadDraft(t.Context(), []File{{Slot: SlotReport, Path: path}}, func(string) {
+		_, err := uploadDraft(c, t.Context(), []File{{Slot: SlotReport, Path: path}}, func(string) {
 			if hub.uploadCount() == 1 { // the file is closed between uploads
 				os.Remove(path)
 			}
@@ -570,7 +570,7 @@ func TestCanceledUpload(t *testing.T) {
 		hub := newFakeHub(t)
 		c, _ := newTestClient(t, hub.api.URL)
 		ctx, cancel := context.WithCancel(t.Context())
-		_, err := c.UploadDraft(ctx, []File{{Slot: SlotReport, Path: writeFile(t, "a.xlsx", "x")}}, func(string) { cancel() })
+		_, err := uploadDraft(c, ctx, []File{{Slot: SlotReport, Path: writeFile(t, "a.xlsx", "x")}}, func(string) { cancel() })
 		wantCanceled(t, err)
 		if calls := hub.api.calls(); len(calls) != 0 {
 			t.Errorf("calls = %v, want none", calls)
@@ -582,7 +582,7 @@ func TestCanceledUpload(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		hub.s3Fail = func(int) int { cancel(); return -1 }
 		c, _ := newTestClient(t, hub.api.URL)
-		_, err := c.UploadDraft(ctx, []File{{Slot: SlotReport, Path: writeFile(t, "a.xlsx", "x")}}, nil)
+		_, err := uploadDraft(c, ctx, []File{{Slot: SlotReport, Path: writeFile(t, "a.xlsx", "x")}}, nil)
 		if e := wantCanceled(t, err); e.ObservationID() != "obs-1" {
 			t.Errorf("Details = %v", e.Details)
 		}
@@ -674,7 +674,7 @@ func TestFilesAreCheckedBeforeAnyRequest(t *testing.T) {
 					}
 				}
 			}
-			_, err := c.UploadDraft(t.Context(), test.files, nil)
+			_, err := uploadDraft(c, t.Context(), test.files, nil)
 			check("UploadDraft", err)
 			if len(test.files) == 1 {
 				file := test.files[0]
@@ -718,7 +718,7 @@ func TestFilesWithinTheLimits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			hub := serveAnswers(t, problem(422, "validation_error"))
 			c, _ := newTestClient(t, hub.URL)
-			_, err := c.UploadDraft(t.Context(), files, nil)
+			_, err := uploadDraft(c, t.Context(), files, nil)
 			wantError(t, err, "validation_error")
 		})
 	}
@@ -861,4 +861,13 @@ func TestNewIdempotencyKey(t *testing.T) {
 	if !uuid4.MatchString(a) || !uuid4.MatchString(b) || a == b {
 		t.Errorf("keys = %q and %q, want two UUID4s", a, b)
 	}
+}
+
+// uploadDraft runs the upload half of SubmitFiles.
+func uploadDraft(c *Client, ctx context.Context, files []File, progress Progress) (*Observation, error) {
+	result, err := c.SubmitFiles(ctx, files, SubmitOptions{NoWait: true, Progress: progress})
+	if err != nil {
+		return nil, err
+	}
+	return result.Observation, nil
 }

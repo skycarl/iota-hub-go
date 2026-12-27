@@ -28,28 +28,27 @@ func TestSmoke(t *testing.T) {
 
 	const base = "testdata/clean-observation/20260926_33777_1999_RM158_Observer_POS"
 	const attachment = "testdata/observation/20180305_9721_Doty_Observer_POS.csv"
-	draft, err := client.UploadDraft(ctx, []iotahub.File{
+	result, err := client.SubmitFiles(ctx, []iotahub.File{
 		{Slot: iotahub.SlotReport, Path: base + ".xlsx"},
 		{Slot: iotahub.SlotLightcurve, Path: base + ".csv"},
 		{Slot: iotahub.SlotLog, Path: base + ".pyote_log.txt"},
 		{Slot: iotahub.SlotAttachment, Path: attachment, Name: "notes.txt"},
-	}, func(message string) { t.Log(message) })
+	}, iotahub.SubmitOptions{NoSubmit: true, Progress: func(message string) { t.Log(message) }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := draft.ObservationID
+	observation := result.Observation
+	id := observation.ObservationID
 	defer func() {
 		if err := client.DeleteDraft(context.Background(), id); err != nil {
 			t.Errorf("draft %s was not deleted: %v", id, err)
 		}
 	}()
-	if draft.WebURL == "" {
-		t.Error("the draft has no web_url")
+	if result.Outcome != iotahub.OutcomeReady {
+		t.Errorf("outcome = %s", result.Outcome)
 	}
-
-	observation, err := client.WaitForChecks(ctx, id, 0, nil)
-	if err != nil {
-		t.Fatal(err)
+	if observation.WebURL == "" {
+		t.Error("the draft has no web_url")
 	}
 	if observation.Checks == nil || observation.Checks.Status != "complete" {
 		t.Errorf("checks = %+v", observation.Checks)
@@ -70,5 +69,45 @@ func TestSmoke(t *testing.T) {
 
 	if _, err := client.ReplaceFile(ctx, id, iotahub.File{Slot: iotahub.SlotLightcurve, Path: base + ".csv"}); err != nil {
 		t.Errorf("ReplaceFile: %v", err)
+	}
+
+	updated, err := client.GetObservation(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comments := "Go client smoke test"
+	updated, err = client.UpdateDraft(ctx, id, iotahub.DraftUpdateRequest{Version: updated.Version, Comments: &comments})
+	if err != nil {
+		t.Errorf("UpdateDraft: %v", err)
+	} else if updated.Metadata.Comments != comments {
+		t.Errorf("comments = %q", updated.Metadata.Comments)
+	}
+
+	found := false
+	for draft, err := range client.IterObservations(ctx, iotahub.ObservationFilter{SubmissionStatus: "draft"}) {
+		if err != nil {
+			t.Errorf("IterObservations: %v", err)
+			break
+		}
+		found = found || draft.ObservationID == id
+	}
+	if !found {
+		t.Error("the draft is not listed")
+	}
+	if _, err := client.ListEvents(ctx, iotahub.EventFilter{Limit: 1}); err != nil {
+		t.Errorf("ListEvents: %v", err)
+	}
+
+	directory := t.TempDir()
+	paths, err := client.DownloadFiles(ctx, iotahub.SourceObservation, id, directory, iotahub.DownloadOptions{Slot: iotahub.SlotReport})
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("DownloadFiles = %v, %v", paths, err)
+	}
+	got, err := iotahub.SHA256Base64(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := iotahub.SHA256Base64(base + ".xlsx"); got != want {
+		t.Error("the downloaded report differs from the uploaded one")
 	}
 }

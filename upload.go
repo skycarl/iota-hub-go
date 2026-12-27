@@ -60,45 +60,6 @@ func (p Progress) say(format string, args ...any) {
 	}
 }
 
-// UploadDraft creates a draft with the given files, uploads them and finalizes
-// the draft, which starts its checks. It does not wait for the checks and
-// never submits: send the observer to the WebURL of the result.
-//
-// If it fails after creating the draft, the draft stays, and the error's
-// ObservationID names it. The observer can finish it in the web app,
-// or [Client.DeleteDraft] can remove it.
-func (c *Client) UploadDraft(ctx context.Context, files []File, progress Progress) (*Observation, error) {
-	if err := checkFiles(files); err != nil {
-		return nil, err
-	}
-	progress.say("Reading files...")
-	declared := make([]DeclaredFile, len(files))
-	for i, file := range files {
-		size, digest, err := measure(ctx, file)
-		if err != nil {
-			return nil, err
-		}
-		declared[i] = DeclaredFile{Slot: file.Slot, Filename: file.name(), Size: size, SHA256: digest}
-	}
-
-	progress.say("Creating draft (%d files)...", len(files))
-	created, err := c.CreateDraft(ctx, DraftCreateRequest{Files: declared}, NewIdempotencyKey())
-	if err != nil {
-		return nil, err
-	}
-	observation, err := c.fillDraft(ctx, created, files, progress)
-	if err != nil {
-		var e *Error
-		if errors.As(err, &e) {
-			if _, ok := e.Details["observation_id"]; !ok {
-				e.Details["observation_id"] = created.Observation.ObservationID
-			}
-		}
-		return nil, err
-	}
-	return observation, nil
-}
-
 func (c *Client) fillDraft(ctx context.Context, created *DraftCreated, files []File, progress Progress) (*Observation, error) {
 	matches := len(created.Uploads) == len(files)
 	for i := 0; matches && i < len(files); i++ {
@@ -266,6 +227,10 @@ func checkFiles(files []File) error {
 	bySlot := map[string][]string{}
 	var blocked, tooLarge []string
 	for _, file := range files {
+		if file.Slot != SlotAttachment && !slices.Contains(slots, file.Slot) {
+			return newError(CodeUsageError, fmt.Sprintf("%q is not a slot.", file.Slot),
+				"Use one of the Slot constants.", map[string]any{"slot": file.Slot})
+		}
 		handle, err := os.Open(file.Path)
 		if err != nil {
 			return unreadable(file, err)
@@ -275,8 +240,7 @@ func checkFiles(files []File) error {
 		if err != nil {
 			return unreadable(file, err)
 		}
-		// Not IsRegular: files that OneDrive syncs can report as irregular.
-		if info.Mode()&(os.ModeDir|os.ModeDevice|os.ModeNamedPipe|os.ModeSocket) != 0 {
+		if !isFile(info) {
 			return unreadable(file, errors.New("it is not a file"))
 		}
 		bySlot[file.Slot] = append(bySlot[file.Slot], file.name())
@@ -392,6 +356,13 @@ func (r *fileReader) failure() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.err
+}
+
+// SHA256Base64 returns the SHA-256 of a file as the API wants it, for
+// [Client.CreateDraft] and the Init calls.
+func SHA256Base64(path string) (string, error) {
+	_, digest, err := measure(context.Background(), File{Path: path})
+	return digest, err
 }
 
 // NewIdempotencyKey returns a random UUID for one logical call. Sending the

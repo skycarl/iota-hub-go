@@ -176,7 +176,7 @@ func TestClientErrorsHaveHints(t *testing.T) {
 	running := serveAnswers(t, answer{status: 200, body: checksJSON("running", nil)})
 	waiting, _ := newTestClient(t, running.URL)
 	report := writeFile(t, "a.xlsx", "report")
-	upload := func(files ...File) error { _, err := c.UploadDraft(t.Context(), files, nil); return err }
+	upload := func(files ...File) error { _, err := uploadDraft(c, t.Context(), files, nil); return err }
 
 	_, noKey := New("")
 	_, badKey := New("a b")
