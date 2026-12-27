@@ -25,7 +25,7 @@
     },
     {
       "name": "Key exchange (applications)",
-      "description": "For an application that already holds a user's OccultWatcher (OWC) API key, such as Tangra: obtain a Hub API key for that user without the user creating one at /developers/keys. A script that uses its own key does not need these calls. They take no `X-API-Key`: the exchange and the sign-in start take the user's OWC key in the `OW-ApiKey` header and a body `{\"client\": \"<id>\"}` naming the application (an id the Hub knows, today only `tangra`; without it the call is for `tangra`, and an unknown id is `422 unknown_client`), and collect takes the sign-in's `collect_code` in its body. The issued key is limited to observer actions, has the scopes `observations:write` and `read`, and expires after 90 days; each exchange replaces the key the previous one issued to the same `client`. The exchange and the sign-in start share a limit of 20 calls per hour per IP address. Branch on the error `code`: `404 no_matching_account` means no Hub account was matched, so start the browser sign-in."
+      "description": "For an application that already holds a user's OccultWatcher (OWC) API key, such as Tangra: obtain a Hub API key for that user without the user creating one at /developers/keys. A script that uses its own key does not need these calls. They take no `X-API-Key`: the exchange and the sign-in start take the user's OWC key in the `OW-ApiKey` header and a body `{\"client\": \"<id>\"}` naming the application (an id the Hub knows, e.g. `tangra`; without it the call is for `tangra`, and an unknown id is `422 unknown_client`), and collect takes the sign-in's `collect_code` in its body. The issued key is limited to observer actions, has the scopes `observations:write` and `read`, and expires after 90 days; each exchange replaces the key the previous one issued to the same `client`. The exchange and the sign-in start share a limit of 20 calls per hour per IP address. Branch on the error `code`: `404 no_matching_account` means no Hub account was matched, so start the browser sign-in. An application that does not hold the user's OWC key starts with connect instead, which takes only `client`, and then collects."
     }
   ],
   "security": [
@@ -2748,10 +2748,10 @@
                   "type": "null"
                 }
               ],
-              "description": "'in_review': unattached, or attached to an event that is not COMPLETE/LONE_NEGATIVE/INSUFFICIENT_EVIDENCE. 'complete': attached to a COMPLETE event.",
+              "description": "'in_review': unattached, or attached to an event that is not COMPLETE/LONE_NEGATIVE/INSUFFICIENT_EVIDENCE/IMPORTED. 'complete': attached to a COMPLETE event.",
               "title": "Event Status Group"
             },
-            "description": "'in_review': unattached, or attached to an event that is not COMPLETE/LONE_NEGATIVE/INSUFFICIENT_EVIDENCE. 'complete': attached to a COMPLETE event."
+            "description": "'in_review': unattached, or attached to an event that is not COMPLETE/LONE_NEGATIVE/INSUFFICIENT_EVIDENCE/IMPORTED. 'complete': attached to a COMPLETE event."
           },
           {
             "name": "submission_status",
@@ -3281,7 +3281,7 @@
                 "example": {
                   "code": "unknown_client",
                   "message": "The Hub does not know this client application",
-                  "hint": "The 'client' in the body is not an application the Hub knows. Send the id the Hub gave your application (lower case, e.g. 'tangra'), or no body."
+                  "hint": "The 'client' in the body is not an application the Hub knows. Send the id the Hub gave your application (lower case, e.g. 'tangra')."
                 },
                 "schema": {
                   "$ref": "#/components/schemas/PublicError"
@@ -3383,7 +3383,7 @@
                 "example": {
                   "code": "unknown_client",
                   "message": "The Hub does not know this client application",
-                  "hint": "The 'client' in the body is not an application the Hub knows. Send the id the Hub gave your application (lower case, e.g. 'tangra'), or no body."
+                  "hint": "The 'client' in the body is not an application the Hub knows. Send the id the Hub gave your application (lower case, e.g. 'tangra')."
                 },
                 "schema": {
                   "$ref": "#/components/schemas/PublicError"
@@ -3428,6 +3428,66 @@
             }
           }
         ]
+      }
+    },
+    "/public/v1/key-exchange/connect": {
+      "post": {
+        "tags": [
+          "Key exchange (applications)"
+        ],
+        "summary": "Connect in the browser, without an OccultWatcher key",
+        "description": "For an application that does not hold the user's OccultWatcher key. Send only the body `{\"client\": \"<id>\"}` naming the application; an id the Hub has not registered for this is `422 unknown_client`. Show `user_code` in the application and open `verification_url` in the user's browser: they sign in to the Hub, compare the code and approve. Then call collect with `collect_code` every `interval` seconds until it answers `200` with a Hub key; the key must be collected within 2 minutes of the approval.\n\nEach connection gets its own key, so the application can be connected on several computers. An account keeps up to 10 connections per `client`; one more removes the oldest. No OccultWatcher account is linked, so connect again when a call answers `401 expired_api_key` or `401 unknown_api_key`. The request expires after `expires_in` seconds (15 minutes). Limited to 20 calls per hour per IP address, shared with the exchange.",
+        "operationId": "public_key_exchange_connect_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Connection started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicConnectStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unknown_client`, or `validation_error` for a malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError"
+                },
+                "example": {
+                  "code": "unknown_client",
+                  "message": "The Hub does not know this client application",
+                  "hint": "The 'client' in the body is not an application the Hub knows. Send the id the Hub gave your application (lower case, e.g. 'tangra')."
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": "rate_limited",
+                  "message": "Rate limit exceeded for key_exchange operations. Please try again later.",
+                  "hint": "Wait for the number of seconds in the Retry-After header, then retry."
+                }
+              }
+            }
+          }
+        },
+        "security": []
       }
     },
     "/public/v1/key-exchange/sign-in/{request_id}/collect": {
@@ -3824,6 +3884,85 @@
         ],
         "title": "PublicCollectRequest",
         "description": "Body of the collect call."
+      },
+      "PublicConnectRequest": {
+        "properties": {
+          "client": {
+            "type": "string",
+            "title": "Client",
+            "description": "The application making the call, as an id the Hub knows, matched exactly",
+            "examples": [
+              "gopyote"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "client"
+        ],
+        "title": "PublicConnectRequest",
+        "description": "Body of the connect call."
+      },
+      "PublicConnectStarted": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id",
+            "description": "Identifies the sign-in"
+          },
+          "collect_code": {
+            "type": "string",
+            "title": "Collect Code",
+            "description": "Secret for the collect call. Keep it out of URLs and logs; the browser page never sees it."
+          },
+          "verification_url": {
+            "type": "string",
+            "title": "Verification Url",
+            "description": "Hub page where the user signs in and approves"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At",
+            "description": "ISO 8601 UTC; void after this"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "description": "Seconds until `expires_at`"
+          },
+          "interval": {
+            "type": "integer",
+            "title": "Interval",
+            "description": "Seconds to wait between collect calls"
+          },
+          "client": {
+            "type": "string",
+            "title": "Client",
+            "description": "The application the sign-in is for (e.g. `tangra`); the approval page names it"
+          },
+          "user_code": {
+            "type": "string",
+            "title": "User Code",
+            "description": "Show this to the user; the approval page shows it too",
+            "examples": [
+              "BCDF-GHJK"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "collect_code",
+          "verification_url",
+          "expires_at",
+          "expires_in",
+          "interval",
+          "client",
+          "user_code"
+        ],
+        "title": "PublicConnectStarted",
+        "description": "A browser connection, started without an OccultWatcher key.\n\nShow `user_code` in the application, open `verification_url` in the user's\nbrowser, then poll collect as for a sign-in. The page shows the same code,\nand the user approves only if the two match."
       },
       "PublicDeclaredFile": {
         "properties": {
@@ -4839,7 +4978,7 @@
               }
             ],
             "title": "Client",
-            "description": "The application making the call, as an id the Hub knows (today only `tangra`), matched exactly. Defaults to `tangra`.",
+            "description": "The application making the call, as an id the Hub knows (e.g. `tangra`), matched exactly. Defaults to `tangra`.",
             "examples": [
               "tangra"
             ]
@@ -4894,7 +5033,7 @@
           "client"
         ],
         "title": "PublicKeyExchangeResult",
-        "description": "A Hub API key issued for an OccultWatcher identity.\n\nThe key is shown only in this response. It replaces any key issued to the\nsame Hub account for the same application by an earlier exchange, expires\nafter 90 days, and is limited to observer actions."
+        "description": "A Hub API key issued by the exchange, a sign-in or a connection.\n\nThe key is shown only in this response, expires after 90 days, and is\nlimited to observer actions. A key issued for an OccultWatcher identity\nreplaces the one an earlier exchange issued to the same Hub account for the\nsame application; a connection's key does not."
       },
       "PublicOWC": {
         "properties": {

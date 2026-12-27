@@ -91,6 +91,34 @@ func ExampleClient_KeyExchange() {
 	fmt.Println("Connected as", result.Account.Email) // store result.APIKey safely
 }
 
+// Connect a program that has no OccultWatcher key. The user compares the code
+// and approves in a browser.
+func ExampleClient_KeyExchangeConnectStart() {
+	ctx := context.Background()
+	client, err := iotahub.NewWithoutKey()
+	if err != nil {
+		log.Fatal(err)
+	}
+	started, err := client.KeyExchangeConnectStart(ctx, "my-program") // the id the Hub registered
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Approve the code", started.UserCode, "at", started.VerificationURL)
+	for {
+		time.Sleep(time.Duration(started.Interval) * time.Second)
+		result, err := client.KeyExchangeSignInCollect(ctx, started.RequestID, started.CollectCode)
+		var hubError *iotahub.Error
+		if errors.As(err, &hubError) && hubError.Code == "sign_in_pending" {
+			continue
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Connected as", result.Account.Email) // store result.APIKey safely
+		return
+	}
+}
+
 func ExampleError() {
 	_, err := iotahub.New("")
 	var hubError *iotahub.Error

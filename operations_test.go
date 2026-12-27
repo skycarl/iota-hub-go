@@ -16,6 +16,7 @@ const (
 	checksAnswer   = `{"run_id":"run-1","status":"running"}`
 	exchangeAnswer = `{"api_key":"` + testKey + `","key_id":"abc123","expires_at":"x","scopes":["read"],"account":{"email":"a@example.org"},"client":"gopyote"}`
 	signInAnswer   = `{"request_id":"req-1","collect_code":"` + testCollect + `","verification_url":"https://hub.example.org/s","expires_at":"x","expires_in":600,"interval":5,"client":"gopyote"}`
+	connectAnswer  = `{"request_id":"req-1","collect_code":"` + testCollect + `","verification_url":"https://hub.example.org/s","expires_at":"x","expires_in":600,"interval":5,"client":"gopyote","user_code":"BCDF-GHJK"}`
 	testOWKey      = "owsecret-123"
 	testCollect    = "collectsecret"
 )
@@ -301,6 +302,8 @@ func TestKeyExchange(t *testing.T) {
 			func(c *Client) (any, error) { return c.KeyExchange(ctx, testOWKey, "") }},
 		{"start", "POST /key-exchange/sign-in", `{"client":"gopyote"}`, testOWKey, signInAnswer, 201,
 			func(c *Client) (any, error) { return c.KeyExchangeSignInStart(ctx, testOWKey, "gopyote") }},
+		{"connect", "POST /key-exchange/connect", `{"client":"gopyote"}`, "", connectAnswer, 201,
+			func(c *Client) (any, error) { return c.KeyExchangeConnectStart(ctx, "gopyote") }},
 		{"collect", "POST /key-exchange/sign-in/r%2F1/collect", `{"collect_code":"` + testCollect + `"}`, "", exchangeAnswer, 200,
 			func(c *Client) (any, error) { return c.KeyExchangeSignInCollect(ctx, "r/1", testCollect) }},
 	} {

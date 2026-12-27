@@ -265,6 +265,11 @@ func (r *KeyExchangeResult) missing() []string {
 	return empty("api_key", r.APIKey, "key_id", r.KeyID)
 }
 
+func (s *ConnectStarted) missing() []string {
+	return empty("request_id", s.RequestID, "collect_code", s.CollectCode,
+		"verification_url", s.VerificationURL, "user_code", s.UserCode)
+}
+
 func (s *SignInStarted) missing() []string {
 	return empty("request_id", s.RequestID, "collect_code", s.CollectCode, "verification_url", s.VerificationURL)
 }

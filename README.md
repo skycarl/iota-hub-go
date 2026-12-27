@@ -79,7 +79,8 @@ extension.
 - **Reading:** `GetObservation`, `Observations`, `GetEvent`, `Events`,
   `CheckObservation`, `DownloadFiles`.
 - **Keys:** `KeyExchange` and its sign-in calls get a Hub key for a user whose
-  OccultWatcher key your program has.
+  OccultWatcher key your program has. `KeyExchangeConnectStart` gets one without
+  it: the user approves the connection in a browser.
 
 The [developer documentation](https://iota-hub.com/developers) explains the
 API, the files an observation needs and the JSON report format. For scripts in

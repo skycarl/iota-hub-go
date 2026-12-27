@@ -40,7 +40,7 @@ checks.go          Observer checks: run, wait, dismiss
 observations.go    Read and look up observations
 report.go          What the Hub read from a report
 events.go          Read events
-keyexchange.go     Get a Hub key for an OccultWatcher user
+keyexchange.go     Get a Hub key: OccultWatcher exchange, browser connection
 storage.go         Presigned uploads and file hashing
 upload.go          Upload workflow: check files, upload, recover
 submit.go          SubmitFiles and SubmitFolder
