@@ -103,9 +103,7 @@ It differs from them in these ways:
 
 - It has no command line, and so no config file, profiles or functions that
   suggest `iota-hub` commands.
-- It retries a `409 concurrent_operation` that follows a lost answer.
-- It refuses two attachments with the same name, because the Hub would keep
-  only one.
+- It refuses the same attachment given twice, instead of uploading it once.
 - A rejected storage upload or download is never reported as an API key
   problem.
 
