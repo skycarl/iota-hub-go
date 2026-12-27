@@ -383,3 +383,47 @@ func TestOverwriteKeepsMode(t *testing.T) {
 	}
 	wantContents(t, filepath.Dir(path), map[string]string{"a.txt": "new a.txt"})
 }
+
+// While it downloads, the replacement of a private file must be private too.
+func TestOverwriteKeepsFilePrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no permission bits")
+	}
+	directory := t.TempDir()
+	path := filepath.Join(directory, "a.csv")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var during []os.FileMode
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/files") {
+			fmt.Fprintf(w, `{"observation_id":"o","expires_in":1,"files":[{"slot":"lightcurve","filename":"a.csv","size_bytes":3,"url":"http://%s/a","expires_in":1}]}`, r.Host)
+			return
+		}
+		w.Write([]byte("new"))
+		w.(http.Flusher).Flush()
+		for range 100 {
+			if parts, _ := filepath.Glob(filepath.Join(directory, ".iota-hub-*")); len(parts) == 1 {
+				if info, err := os.Stat(parts[0]); err == nil {
+					during = append(during, info.Mode().Perm())
+				}
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}))
+	defer server.Close()
+	client, err := New("key", WithBaseURL(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.DownloadFiles(t.Context(), SourceObservation, "o", directory, DownloadOptions{Overwrite: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(during) != 1 || during[0] != 0o600 {
+		t.Errorf("mode while downloading = %v, want 0600", during)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("final file: %v, %v", info, err)
+	}
+}

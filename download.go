@@ -214,7 +214,12 @@ func (c *Client) fetch(ctx context.Context, file download, overwrite bool) error
 
 	// Not named after the file, whose name may already be as long as allowed.
 	temp := filepath.Join(filepath.Dir(file.path), ".iota-hub-"+NewIdempotencyKey()+".part")
-	out, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	mode := fs.FileMode(0o666)
+	replaced, statErr := os.Stat(file.path)
+	if statErr == nil {
+		mode = 0o600 // the file it replaces may be private; it gets that mode below
+	}
+	out, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return notWritable(file.path, err)
 	}
@@ -232,8 +237,8 @@ func (c *Client) fetch(ctx context.Context, file download, overwrite bool) error
 	}
 
 	if overwrite {
-		if info, err := os.Stat(file.path); err == nil && runtime.GOOS != "windows" {
-			if err := os.Chmod(temp, info.Mode().Perm()); err != nil {
+		if statErr == nil && runtime.GOOS != "windows" {
+			if err := os.Chmod(temp, replaced.Mode().Perm()); err != nil {
 				return notWritable(file.path, err)
 			}
 		}
