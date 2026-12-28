@@ -16,6 +16,7 @@ const (
 	checksAnswer   = `{"run_id":"run-1","status":"running"}`
 	exchangeAnswer = `{"api_key":"` + testKey + `","key_id":"abc123","expires_at":"x","scopes":["read"],"account":{"email":"a@example.org"},"client":"gopyote"}`
 	signInAnswer   = `{"request_id":"req-1","collect_code":"` + testCollect + `","verification_url":"https://hub.example.org/s","expires_at":"x","expires_in":600,"interval":5,"client":"gopyote"}`
+	connectAnswer  = `{"request_id":"req-1","collect_code":"` + testCollect + `","verification_url":"https://hub.example.org/s","expires_at":"x","expires_in":600,"interval":5,"client":"gopyote","user_code":"BCDF-GHJK"}`
 	testOWKey      = "owsecret-123"
 	testCollect    = "collectsecret"
 )
@@ -301,6 +302,8 @@ func TestKeyExchange(t *testing.T) {
 			func(c *Client) (any, error) { return c.KeyExchange(ctx, testOWKey, "") }},
 		{"start", "POST /key-exchange/sign-in", `{"client":"gopyote"}`, testOWKey, signInAnswer, 201,
 			func(c *Client) (any, error) { return c.KeyExchangeSignInStart(ctx, testOWKey, "gopyote") }},
+		{"connect", "POST /key-exchange/connect", `{"client":"gopyote"}`, "", connectAnswer, 201,
+			func(c *Client) (any, error) { return c.KeyExchangeConnectStart(ctx, "gopyote") }},
 		{"collect", "POST /key-exchange/sign-in/r%2F1/collect", `{"collect_code":"` + testCollect + `"}`, "", exchangeAnswer, 200,
 			func(c *Client) (any, error) { return c.KeyExchangeSignInCollect(ctx, "r/1", testCollect) }},
 	} {
@@ -342,6 +345,25 @@ func TestKeyExchange(t *testing.T) {
 					refused, incomplete, invalid)
 			})
 		}
+	}
+}
+
+// The user approves only if the browser shows the same code, so a program cannot
+// go on without it.
+func TestConnectNeedsUserCode(t *testing.T) {
+	hub := serveAnswers(t, answer{status: 201, body: connectAnswer},
+		answer{status: 201, body: strings.Replace(connectAnswer, "BCDF-GHJK", "", 1)})
+	c, _ := newTestClient(t, hub.URL)
+	started, err := c.KeyExchangeConnectStart(t.Context(), "gopyote")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started.UserCode != "BCDF-GHJK" || started.CollectCode != testCollect || started.Interval != 5 {
+		t.Error("the answer was not read in full")
+	}
+	_, err = c.KeyExchangeConnectStart(t.Context(), "gopyote")
+	if e := wantError(t, err, CodeInvalidResponse); !reflect.DeepEqual(e.Details["fields"], []string{"user_code"}) {
+		t.Errorf("fields = %v", e.Details["fields"])
 	}
 }
 

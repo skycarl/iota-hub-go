@@ -47,7 +47,7 @@ func loadSpec(t *testing.T) document {
 func TestModelsMatchSpec(t *testing.T) {
 	doc := loadSpec(t)
 	requests := []any{
-		CheckRequest{}, CollectRequest{}, DeclaredFile{}, DismissRequest{},
+		CheckRequest{}, CollectRequest{}, ConnectRequest{}, DeclaredFile{}, DismissRequest{},
 		DraftCreateRequest{}, DraftUpdateRequest{}, FinalizeAttachmentRequest{},
 		FinalizeUploadRequest{}, InitUploadRequest{}, KeyExchangeRequest{},
 		SubmitRequest{},
@@ -58,6 +58,7 @@ func TestModelsMatchSpec(t *testing.T) {
 		CheckObservation{},
 		CheckResponse{},
 		Checks{},
+		ConnectStarted{},
 		Dismissal{},
 		DraftCreated{},
 		Event{},

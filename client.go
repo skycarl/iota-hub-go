@@ -65,8 +65,10 @@ func New(apiKey string, options ...Option) (*Client, error) {
 	return c, nil
 }
 
-// NewWithoutKey returns a client for the KeyExchange calls, which run before
-// there is an API key. Every other call needs [New].
+// NewWithoutKey returns a client for a program that has no API key yet. It can
+// only make the calls that get one: [Client.KeyExchange] with the user's
+// OccultWatcher key or [Client.KeyExchangeConnectStart] without it, and the
+// calls that follow them. Every other call needs [New].
 func NewWithoutKey(options ...Option) (*Client, error) {
 	c := &Client{
 		baseURL:      DefaultBaseURL,
