@@ -489,7 +489,7 @@
           "Public API v1"
         ],
         "summary": "Save an uploaded file",
-        "description": "Save an uploaded file to the observation. On a draft, replacing the report updates the observation details read from it. The response's `report_parse` field indicates whether the report was read successfully.\n\nWhen an owner replaces a submitted file, the API sets `amended_at`, increments `amendment_count` and changes the status to `amended`. A replacement report must identify the same asteroid, star, UTC date, result and station. Otherwise, the API returns `422 identity_changed`, lists the differences in `details.changed` and leaves the observation unchanged.\n\nOnce the event enters review, owner uploads are rejected with `409 already_processed`.",
+        "description": "Save an uploaded file to the observation. On a draft, replacing the report updates the observation details read from it. The response's `report_parse` field indicates whether the report was read successfully.\n\nWhen an owner replaces a submitted file, the API sets `amended_at`, increments `amendment_count` and changes the status to `amended`. A replacement report must identify the same asteroid, star, UTC date, result and station. Otherwise, the API returns `422 identity_changed`, lists the differences in `details.changed` and leaves the observation unchanged.\n\nUploading the current file again, with the same name and contents, succeeds and changes nothing: no new version, and `amendment_count` stays the same.\n\nOnce the event enters review, owner uploads are rejected with `409 already_processed`.",
         "operationId": "public_finalize_file_upload",
         "parameters": [
           {
@@ -1153,7 +1153,7 @@
           "Public API v1"
         ],
         "summary": "Remove one attachment",
-        "description": "Remove an attachment by its `attachment_id`. This can also cancel an attachment listed when creating the draft but not yet finalized. Draft finalization will no longer require that attachment.",
+        "description": "Remove an attachment by its `attachment_id`. This can also cancel an attachment listed when creating the draft but not yet finalized. Draft finalization will no longer require that attachment.\n\nOn a submitted observation, an owner can remove only attachments they uploaded. Removing a file added by a reviewer or coordinator returns `403 forbidden`.",
         "operationId": "public_delete_attachment",
         "parameters": [
           {
@@ -1270,6 +1270,18 @@
                     "status": "parsed"
                   },
                   "owc": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` — someone else uploaded the attachment",
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": "forbidden",
+                  "message": "You can only delete attachments you uploaded.",
+                  "hint": "Your account cannot perform this action. An API key has the privileges you have in the web app; a key issued by the OWC key exchange is limited to observer actions."
                 }
               }
             }
@@ -3856,7 +3868,7 @@
             },
             "type": "array",
             "title": "Skipped",
-            "description": "Checks that could not run, with their reasons. These do not prevent submission, even when the draft is ready."
+            "description": "Checks that could not run, with their reasons. These do not prevent submission of a draft created through this API. On a draft created in the web app, a check with status `error` also has an open finding to dismiss."
           }
         },
         "type": "object",
@@ -7552,7 +7564,7 @@
           "reason"
         ],
         "title": "PublicSkippedCheck",
-        "description": "A check that could not run, with the reason. Skipped checks do not prevent\nsubmission."
+        "description": "A check that could not run, with the reason."
       },
       "PublicSubmitRequest": {
         "properties": {
